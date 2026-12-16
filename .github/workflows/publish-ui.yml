@@ -68,7 +68,7 @@ permissions:
 
 jobs:
   publish:
-    runs-on: knkcs
+    runs-on: ${{ github.event.repository.private && 'knkcs' || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.ui-timeout-minutes }}
     env:
       # The secrets context is not allowed in a step-level `if`; hoist the

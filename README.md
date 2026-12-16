@@ -244,8 +244,8 @@ reads them.
 | `npm-github-packages` | boolean | `false` | Authenticate `npm ci` to `npm.pkg.github.com` with `CI_TOKEN` in the `ui` job |
 | `check-ent-drift` | boolean | `true` | Regenerate `internal/ent` and fail if `internal/ent/db` drifts |
 | `check-gofmt` | boolean | `false` | Fail the `go` job if any **tracked** Go file under `working-directory` is not gofmt-clean |
-| `runs-on` | string | `knkcs` | Runner label for the `go` job (the other jobs follow `aux-runs-on`). `services` mode needs a Linux runner with Docker |
-| `aux-runs-on` | string | `knkcs` | Runner label for every other job: `changes`, `ui`, `image`, `ci-ok`. Set it and `runs-on` to a self-hosted runner's label to run the whole suite there (see [Self-hosted runners](#self-hosted-runners)) |
+| `runs-on` | string | `""` (by visibility) | Runner label for the `go` job (the other jobs follow `aux-runs-on`). `services` mode needs a Linux runner with Docker |
+| `aux-runs-on` | string | `""` (by visibility) | Runner label for every other job: `changes`, `ui`, `image`, `ci-ok`. Set it and `runs-on` to a self-hosted runner's label to run the whole suite there (see [Self-hosted runners](#self-hosted-runners)) |
 | `working-directory` | string | `.` | Where the Go module lives, relative to the repo root (e.g. `go`). Every command of the `go` job runs there; `go-version-file` and `helm-chart` stay root-relative, so pass e.g. `go-version-file: go/go.mod` too |
 | `go-private-extra` | string | `""` | Extra `GOPRIVATE` patterns (comma-, space- or newline-separated), added to the `github.com/knkcs/*,github.com/knkcms/*` default — only for private modules outside both orgs (see [private Go modules](#private-go-modules)) |
 | `image-check` | boolean | `false` | Build the image in the `image` job when the image change area changed: amd64 only, GHA-cached, never pushed, `CI_TOKEN` as the BuildKit secret `ci_token` (see below) |
@@ -303,9 +303,12 @@ to a caller's CI. Five things to know before turning them on:
 
 ### Self-hosted runners
 
-Every workflow here runs on the org's self-hosted runners (label `knkcs`,
-Linux ARM64): the org has no GitHub-hosted minutes. `go-service-ci.yml` takes
-its runners as inputs. `runs-on` picks the `go` job's runner (in the merge check, the
+Every workflow here picks its runner by the calling repo's visibility: a
+private repo runs on the org's self-hosted runners (label `knkcs`, Linux
+ARM64), as its GitHub-hosted minutes are unavailable; a public repo keeps
+`ubuntu-latest`, which GitHub runs free (and which the self-hosted runners,
+privileged with Docker's socket, must never take a fork's PR on). ADR 0004.
+`go-service-ci.yml` also takes its runners as inputs. `runs-on` picks the `go` job's runner (in the merge check, the
 only job) and `aux-runs-on` the runner of `changes`, `ui`, `image` and
 `ci-ok`. A caller that cannot use GitHub-hosted minutes passes its runner's
 label to both — a single custom label such as `acp-hans` selects that runner:
@@ -316,7 +319,7 @@ label to both — a single custom label such as `acp-hans` selects that runner:
       aux-runs-on: acp-hans
 ```
 
-Both inputs are strings, so each takes one label. Both default to `knkcs`. Keep `runs-on`
+Both inputs are strings, so each takes one label. Empty (the default) picks by visibility, as above. Keep `runs-on`
 identical in the PR suite and the merge check (it is part of the Go cache
 key); `aux-runs-on` has no effect on the merge check, which runs only the `go`
 job.
@@ -449,8 +452,9 @@ jobs:
 
 1. **Image and chart.** Its `publish` job calls `publish-image-chart.yml` from
    the same commit with `version` set to the commit SHA, so the build is the
-   release model's: both architectures on the org's ARM64 runners, arm64
-   natively and amd64 under QEMU
+   release model's: for a private repo both architectures on the org's ARM64
+   runners, arm64 natively and amd64 under QEMU; for a public one each on its
+   native GitHub-hosted runner
    ([ADR 0004](docs/adr/0004-every-job-on-the-orgs-arm64-runners-amd64-under-qemu.md)),
    GHA-cached per architecture, pushed by digest and merged into one manifest
    tagged `<sha>` and `latest`. `CI_TOKEN` reaches the build only as the

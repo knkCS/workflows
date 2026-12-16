@@ -29,14 +29,15 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # The org's runners are Linux ARM64 only (GitHub-hosted runners are
-          # unavailable to it): the amd64 leg builds under QEMU emulation
-          # (docker/setup-qemu-action below), slower but the same image.
+          # A private repo builds both legs on the org's runners (Linux ARM64;
+          # its GitHub-hosted minutes are unavailable), the amd64 leg under
+          # QEMU (docker/setup-qemu-action below). A public repo keeps the free
+          # native GitHub-hosted runners (ADR 0004).
           - platform: linux/amd64
-            runner: knkcs
+            runner: ubuntu-latest
           - platform: linux/arm64
-            runner: knkcs
-    runs-on: ${{ matrix.runner }}
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ github.event.repository.private && 'knkcs' || matrix.runner }}
     timeout-minutes: ${{ inputs.build-timeout-minutes }}
     # One output key per matrix leg; each leg writes only its own key, and the
     # runner drops empty-string outputs, so the legs cannot clobber each other.
@@ -61,7 +62,7 @@ jobs:
             echo "commit=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
-        if: ${{ matrix.platform == 'linux/amd64' }}
+        if: ${{ github.event.repository.private && matrix.platform == 'linux/amd64' }}
         with:
           platforms: amd64
       - uses: docker/setup-buildx-action@v3
@@ -96,7 +97,7 @@ jobs:
   # `latest`), then publish the Helm chart once.
   merge:
     needs: build
-    runs-on: knkcs
+    runs-on: ${{ github.event.repository.private && 'knkcs' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6

@@ -47,7 +47,7 @@ jobs:
 
   update-staging:
     needs: publish
-    runs-on: knkcs
+    runs-on: ${{ github.event.repository.private && 'knkcs' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       # The script comes from the same commit as this workflow, so the two can
