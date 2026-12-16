@@ -28,17 +28,17 @@ on:
       check-ent-drift:     { type: boolean, default: true }
       check-gofmt:         { type: boolean, default: false }          # fail on a tracked Go file that is not gofmt-clean
       # The Go job's runner. A string, so one label (a self-hosted runner's
-      # own label, e.g. `acp-hans`, selects it alone); the default keeps
-      # every caller on GitHub-hosted runners. `services` test mode needs a
-      # Linux runner with Docker.
-      runs-on:             { type: string, default: ubuntu-latest }
+      # own label, e.g. `acp-hans`, selects it alone). Empty (the default):
+      # the org's self-hosted runners (`knkcs`, Linux ARM64) for a private
+      # repo, whose GitHub-hosted minutes are unavailable, and `ubuntu-latest`
+      # for a public one, which GitHub runs free (ADR 0004). `services` test
+      # mode needs a Linux runner with Docker.
+      runs-on:             { type: string, default: "" }
       # The runner of every other job: `changes`, `ui`, `image` and `ci-ok`.
-      # Separate from `runs-on` so a caller can move only the Go job, and
-      # defaulting to `ubuntu-latest` so a caller that sets neither, or only
-      # `runs-on`, runs exactly as before. A caller with no GitHub-hosted
-      # minutes sets both to its self-hosted runner's label. What such a
-      # runner must have installed: README, "Self-hosted runners".
-      aux-runs-on:         { type: string, default: ubuntu-latest }
+      # Separate from `runs-on` so a caller can move only the Go job; empty
+      # picks by visibility as `runs-on` does. What a self-hosted runner must
+      # have installed: README, "Self-hosted runners".
+      aux-runs-on:         { type: string, default: "" }
       # Where the Go module lives, relative to the repo root (e.g. `go` for a
       # repo whose go.mod is go/go.mod). Every `run:` step of the Go job runs
       # there; `go-version-file` and `helm-chart` stay root-relative.
@@ -146,7 +146,7 @@ jobs:
   # runs the suite again.
   changes:
     if: ${{ inputs.mode != 'merge-check' }}
-    runs-on: ${{ inputs.aux-runs-on }}
+    runs-on: ${{ inputs.aux-runs-on || (github.event.repository.private && 'knkcs' || 'ubuntu-latest') }}
     timeout-minutes: 10
     outputs:
       docs: ${{ steps.classify.outputs.docs }}
@@ -317,7 +317,7 @@ jobs:
     # `changes` of a merge check does not skip this job too. The PR suite
     # still needs `changes` to have succeeded, exactly as before.
     if: ${{ !cancelled() && (inputs.mode == 'merge-check' || (needs.changes.result == 'success' && needs.changes.outputs.go == 'true')) }}
-    runs-on: ${{ inputs.runs-on }}
+    runs-on: ${{ inputs.runs-on || (github.event.repository.private && 'knkcs' || 'ubuntu-latest') }}
     timeout-minutes: ${{ inputs.test-timeout-minutes }}
     outputs:
       vet: ${{ steps.vet.outcome }}
@@ -514,7 +514,7 @@ jobs:
   ui:
     needs: changes
     if: ${{ needs.changes.outputs.ui == 'true' && inputs.ui-package != '' && inputs.mode != 'merge-check' }}
-    runs-on: ${{ inputs.aux-runs-on }}
+    runs-on: ${{ inputs.aux-runs-on || (github.event.repository.private && 'knkcs' || 'ubuntu-latest') }}
     timeout-minutes: ${{ inputs.ui-timeout-minutes }}
     steps:
       - uses: actions/checkout@v6
@@ -621,21 +621,24 @@ jobs:
   image:
     needs: changes
     if: ${{ inputs.image-check && needs.changes.outputs.image == 'true' && inputs.mode != 'merge-check' }}
-    runs-on: ${{ inputs.aux-runs-on }}
+    runs-on: ${{ inputs.aux-runs-on || (github.event.repository.private && 'knkcs' || 'ubuntu-latest') }}
     timeout-minutes: ${{ inputs.image-timeout-minutes }}
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v3
-      - name: Build image (amd64, not pushed)
+      # The runner's own architecture: the check proves the Dockerfile builds,
+      # and an emulated amd64 Go build under QEMU can crash on an ARM64
+      # runner. The cache scope is that architecture's publish scope.
+      - name: Build image (the runner's architecture, not pushed)
         uses: docker/build-push-action@v7
         with:
           context: ${{ inputs.image-context }}
-          platforms: linux/amd64
+          platforms: linux/${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
           push: false
           secrets: |
             ci_token=${{ secrets.CI_TOKEN }}
-          cache-from: type=gha,scope=amd64
-          cache-to: type=gha,mode=max,scope=amd64
+          cache-from: type=gha,scope=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+          cache-to: type=gha,mode=max,scope=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
 
   # The suite verdict: the one check a branch-protection rule should require.
   # `always()` makes it run — and report — whatever happened above, including
@@ -650,7 +653,7 @@ jobs:
   ci-ok:
     needs: [changes, go, ui, image]
     if: ${{ always() && inputs.mode != 'merge-check' }}
-    runs-on: ${{ inputs.aux-runs-on }}
+    runs-on: ${{ inputs.aux-runs-on || (github.event.repository.private && 'knkcs' || 'ubuntu-latest') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6

@@ -19,21 +19,25 @@ permissions:
   packages: write
 
 jobs:
-  # Build each architecture on its own NATIVE standard runner (no QEMU emulation)
-  # and push by digest. amd64 -> ubuntu-latest, arm64 -> ubuntu-24.04-arm. Both
-  # are standard GitHub-hosted runners, so they draw from the plan's included
-  # minutes on private repos. GHA layer cache (scoped per arch) keeps repeat
-  # builds fast.
+  # Build each architecture on the org's self-hosted runners (Linux ARM64) and
+  # push by digest: arm64 natively, amd64 under QEMU (ADR 0004; the org has no
+  # GitHub-hosted minutes). A Dockerfile that cross-compiles from
+  # $BUILDPLATFORM emulates only its last stage. GHA layer cache (scoped per
+  # arch) keeps repeat builds fast.
   build:
     strategy:
       fail-fast: true
       matrix:
         include:
+          # A private repo builds both legs on the org's runners (Linux ARM64;
+          # its GitHub-hosted minutes are unavailable), the amd64 leg under
+          # QEMU (docker/setup-qemu-action below). A public repo keeps the free
+          # native GitHub-hosted runners (ADR 0004).
           - platform: linux/amd64
             runner: ubuntu-latest
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ github.event.repository.private && 'knkcs' || matrix.runner }}
     timeout-minutes: ${{ inputs.build-timeout-minutes }}
     # One output key per matrix leg; each leg writes only its own key, and the
     # runner drops empty-string outputs, so the legs cannot clobber each other.
@@ -57,6 +61,10 @@ jobs:
             # set, which need not be github.sha.
             echo "commit=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+        if: ${{ github.event.repository.private && matrix.platform == 'linux/amd64' }}
+        with:
+          platforms: amd64
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v4
         with:
@@ -89,7 +97,7 @@ jobs:
   # `latest`), then publish the Helm chart once.
   merge:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && 'knkcs' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
