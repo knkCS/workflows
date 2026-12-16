@@ -19,20 +19,23 @@ permissions:
   packages: write
 
 jobs:
-  # Build each architecture on its own NATIVE standard runner (no QEMU emulation)
-  # and push by digest. amd64 -> ubuntu-latest, arm64 -> ubuntu-24.04-arm. Both
-  # are standard GitHub-hosted runners, so they draw from the plan's included
-  # minutes on private repos. GHA layer cache (scoped per arch) keeps repeat
-  # builds fast.
+  # Build each architecture on the org's self-hosted runners (Linux ARM64) and
+  # push by digest: arm64 natively, amd64 under QEMU (ADR 0004; the org has no
+  # GitHub-hosted minutes). A Dockerfile that cross-compiles from
+  # $BUILDPLATFORM emulates only its last stage. GHA layer cache (scoped per
+  # arch) keeps repeat builds fast.
   build:
     strategy:
       fail-fast: true
       matrix:
         include:
+          # The org's runners are Linux ARM64 only (GitHub-hosted runners are
+          # unavailable to it): the amd64 leg builds under QEMU emulation
+          # (docker/setup-qemu-action below), slower but the same image.
           - platform: linux/amd64
-            runner: ubuntu-latest
+            runner: knkcs
           - platform: linux/arm64
-            runner: ubuntu-24.04-arm
+            runner: knkcs
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.build-timeout-minutes }}
     # One output key per matrix leg; each leg writes only its own key, and the
@@ -57,6 +60,10 @@ jobs:
             # set, which need not be github.sha.
             echo "commit=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+        if: ${{ matrix.platform == 'linux/amd64' }}
+        with:
+          platforms: amd64
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v4
         with:
@@ -89,7 +96,7 @@ jobs:
   # `latest`), then publish the Helm chart once.
   merge:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6

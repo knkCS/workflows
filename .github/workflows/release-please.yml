@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   release-please:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     outputs:
       releases_created: ${{ steps.rp.outputs.releases_created }}

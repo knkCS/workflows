@@ -28,17 +28,16 @@ on:
       check-ent-drift:     { type: boolean, default: true }
       check-gofmt:         { type: boolean, default: false }          # fail on a tracked Go file that is not gofmt-clean
       # The Go job's runner. A string, so one label (a self-hosted runner's
-      # own label, e.g. `acp-hans`, selects it alone); the default keeps
-      # every caller on GitHub-hosted runners. `services` test mode needs a
-      # Linux runner with Docker.
-      runs-on:             { type: string, default: ubuntu-latest }
+      # own label, e.g. `acp-hans`, selects it alone); the default is the
+      # org's self-hosted runners (`knkcs`, Linux ARM64), as the org has no
+      # GitHub-hosted minutes. `services` test mode needs a Linux runner with
+      # Docker.
+      runs-on:             { type: string, default: knkcs }
       # The runner of every other job: `changes`, `ui`, `image` and `ci-ok`.
-      # Separate from `runs-on` so a caller can move only the Go job, and
-      # defaulting to `ubuntu-latest` so a caller that sets neither, or only
-      # `runs-on`, runs exactly as before. A caller with no GitHub-hosted
-      # minutes sets both to its self-hosted runner's label. What such a
-      # runner must have installed: README, "Self-hosted runners".
-      aux-runs-on:         { type: string, default: ubuntu-latest }
+      # Separate from `runs-on` so a caller can move only the Go job; it
+      # defaults to the org's runners too. What such a runner must have
+      # installed: README, "Self-hosted runners".
+      aux-runs-on:         { type: string, default: knkcs }
       # Where the Go module lives, relative to the repo root (e.g. `go` for a
       # repo whose go.mod is go/go.mod). Every `run:` step of the Go job runs
       # there; `go-version-file` and `helm-chart` stay root-relative.
@@ -626,16 +625,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v3
-      - name: Build image (amd64, not pushed)
+      # The runner's own architecture: the check proves the Dockerfile builds,
+      # and an emulated amd64 Go build under QEMU can crash on an ARM64
+      # runner. The cache scope is that architecture's publish scope.
+      - name: Build image (the runner's architecture, not pushed)
         uses: docker/build-push-action@v7
         with:
           context: ${{ inputs.image-context }}
-          platforms: linux/amd64
+          platforms: linux/${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
           push: false
           secrets: |
             ci_token=${{ secrets.CI_TOKEN }}
-          cache-from: type=gha,scope=amd64
-          cache-to: type=gha,mode=max,scope=amd64
+          cache-from: type=gha,scope=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+          cache-to: type=gha,mode=max,scope=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
 
   # The suite verdict: the one check a branch-protection rule should require.
   # `always()` makes it run — and report — whatever happened above, including

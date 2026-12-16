@@ -96,7 +96,7 @@ permissions:
 
 jobs:
   actionlint:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     env:
       ACTIONLINT_VERSION: 1.7.12
@@ -119,7 +119,7 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color "${templates[@]}"
 
   workflow-timeouts:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -129,7 +129,7 @@ jobs:
         run: bash tests/workflow-timeouts/run.sh
 
   caller-templates:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -139,7 +139,7 @@ jobs:
         run: bash tests/caller-templates/run.sh
 
   rendering-check:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -152,7 +152,7 @@ jobs:
         run: bash tests/rendering-check/run.sh
 
   change-areas:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -160,7 +160,7 @@ jobs:
         run: bash tests/change-areas/run.sh
 
   commit-lint:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -168,7 +168,7 @@ jobs:
         run: bash tests/commit-lint/run.sh
 
   staging-tag:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -176,7 +176,7 @@ jobs:
         run: bash tests/staging-tag/run.sh
 
   private-modules:
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -467,7 +467,7 @@ jobs:
   suites-check:
     needs: [docs-only-suite, go-only-suite, go-extra-checks-error-suite, services-suite, ui-only-suite, image-only-suite, merge-check-suite, merge-check-go-error-suite, merge-check-ui-error-suite, commitlint-error-suite]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: knkcs
     timeout-minutes: 10
     permissions:
       actions: read
