@@ -1,0 +1,5 @@
+{"ImportPath":"example.com/svc/internal/a [example.com/svc/internal/a.test]","Action":"build-output","Output":"a/a_test.go:3:32: undefined: x\n"}
+{"ImportPath":"example.com/svc/internal/a [example.com/svc/internal/a.test]","Action":"build-fail"}
+{"Action":"start","Package":"example.com/svc/internal/a"}
+{"Action":"output","Package":"example.com/svc/internal/a","Output":"FAIL\texample.com/svc/internal/a [build failed]\n"}
+{"Action":"fail","Package":"example.com/svc/internal/a","FailedBuild":"example.com/svc/internal/a [example.com/svc/internal/a.test]"}

@@ -1,0 +1,5 @@
+{"Action":"start","Package":"example.com/svc/internal/a"}
+{"Action":"run","Package":"example.com/svc/internal/a","Test":"TestFlaky"}
+{"Action":"output","Package":"example.com/svc/internal/a","Test":"TestFlaky","Output":"panic: nil pointer dereference [recovered]\n"}
+{"Action":"fail","Package":"example.com/svc/internal/a","Test":"TestFlaky"}
+{"Action":"fail","Package":"example.com/svc/internal/a"}
