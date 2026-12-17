@@ -67,7 +67,8 @@ on its first run in a job and passes on its second, through the Test step
 with a fixture list (test-only `test-flaky-list`):
 `flaky-listed-suite`, where it is listed, must pass with the retry's warning,
 and `flaky-unlisted-suite`, where it is not, must fail its Test step (soft,
-with `test-soft-fail`). Two calls of `publish-ui.yml`, with the test-only `dry-run`, prove
+with `test-soft-fail`). Two calls of `publish-ui.yml`, with the test-only
+`dry-run`, prove
 `npm-github-packages` hands `CI_TOKEN` to `npm ci` and never to `npm publish`,
 and that a caller without it is unchanged. The root
 `package.json` exists only for the UI fixtures and the `publish-ui` probes.
@@ -268,12 +269,12 @@ reads them.
 | `test-flaky-list` | string | `""` | **Test-only**, for this repo's self-test: the flaky-test list the Test step reads, relative to the repo root, instead of `.github/flaky-tests.txt`. Callers never set it |
 | `test-soft-fail` | boolean | `false` | **Test-only**, for this repo's self-test: a failing Vet, UI typecheck, Go extra checks, Test or commit lint step does not fail its job, so a failure can be asserted while the run stays green. Callers never set it |
 
-**Known flaky tests.** A caller with a `.github/flaky-tests.txt` (read at the
-repository root, whatever `working-directory` is) gets a failed test it lists
-retried once, alone, in the same Test step by `scripts/flaky-retry.sh`,
-fetched from the commit the workflow was resolved from: only when every failed
-test is listed, and the job passes only if the retry does, with a warning
-naming each retried test and its issue. A caller without the file gets the
+Known flaky tests, PR suite only: a caller with a `.github/flaky-tests.txt`
+(read at the repository root, whatever `working-directory` is) gets a failed
+test it lists retried once, alone, in the same Test step by
+`scripts/flaky-retry.sh`: only when every failed test is listed, and the job
+passes only if the retry does, with a warning naming each retried test and its
+issue. A caller without the file gets the
 plain `go test` it always had. The list's format and the rules (what is never
 retried) are in [docs/flaky-tests.md](docs/flaky-tests.md).
 
