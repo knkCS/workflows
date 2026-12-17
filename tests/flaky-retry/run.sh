@@ -122,19 +122,20 @@ retry "no list file" 1 "" listed.json no-such-list.txt \
   "+--- FAIL: TestFlaky" "+not retried: no test is listed"
 retry "list with comments only" 1 "" listed.json list-empty.txt "+no test is listed"
 retry "unlisted failure" 1 "" unlisted.json list.txt \
-  "+a real failure" "+not listed in $FX/list.txt: $A.TestNew" "+$A TestNew"
+  "+a real failure" "+not listed in $FX/list.txt: $A TestNew" "+  $A TestNew"
 retry "mix of listed and unlisted" 1 "" mix.json list.txt \
-  "+not listed in $FX/list.txt: $A.TestNew" "-$A.TestFlaky" "-::warning::"
+  "+not listed in $FX/list.txt: $A TestNew" "-, $A TestFlaky" "-TestNew, " "-::warning::"
 retry "build failure, no failed test" 1 "" build-failure.json list.txt \
   "+undefined: x" "+failed to build" "+failed without a failed test"
 retry "timeout: a test that never finished" 1 "" timeout.json list.txt \
-  "+panicked or timed out" "+started but never finished"
+  "+panic: test timed out after 30m0s" "+panicked or timed out" "+started but never finished"
 retry "panic in a listed test" 1 "" panic.json list.txt "+panicked or timed out"
 retry "a paused test that never finished" 1 "" unfinished.json list.txt \
   "+$A TestParallel started but never finished"
 retry "package failed outside its tests" 1 "" package-only.json list.txt \
   "+failed without a failed test" "+DATA RACE"
-retry "empty JSON" 1 "" list-empty.txt list.txt "+no failed test"
+retry "empty JSON" 1 "" empty.json list.txt "+no failed test"
+retry "no JSON file" 1 "" no-such.json list.txt "+no go test output"
 
 echo
 echo "malformed list:"

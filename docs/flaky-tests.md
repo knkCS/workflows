@@ -65,6 +65,10 @@ go test -race -cover -timeout 30m -run '^(TestA|TestB)$' example.com/svc/interna
 go test -race -cover -timeout 30m -run '^(TestC)$'       example.com/svc/internal/b
 ```
 
+The step's flags are reused as they are, so they are the ones that mean the
+same for a narrower run (`-race`, `-cover`, `-timeout`, `-tags`); the retry is
+never handed `-json`, `-run`, `-count` or an output file like `-coverprofile`.
+
 When every retry passes, the step passes and prints a `::warning::` per
 retried test naming it and its issue, so flakes stay visible on the run. When
 a retry fails, the step fails with the retry's output: a broken test is not
