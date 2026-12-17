@@ -75,17 +75,23 @@ on:
       # this repo's self-test can drive the `changes` job with a fixed change
       # set. Inert when empty, which is the default; callers never set it.
       test-changed-files:  { type: string, default: "" }
+      # TEST-ONLY. The flaky-test list the Test step reads, relative to the repo
+      # root, instead of `.github/flaky-tests.txt`: this repo's self-test
+      # points its flaky suites at a fixture list, so that every other suite
+      # runs as a caller without a list does. Inert when empty; callers never
+      # set it.
+      test-flaky-list:     { type: string, default: "" }
       # TEST-ONLY. Replaces the PR's commits (a JSON array of messages or of
       # {sha, message}) so this repo's self-test can prove the commit lint
       # fails on a bad message. Inert when empty; callers never set it.
       test-commits:        { type: string, default: "" }
-      # TEST-ONLY. The Vet, UI typecheck, Go extra checks and commit lint steps
-      # record their failure without failing the job (step-level
+      # TEST-ONLY. The Vet, UI typecheck, Go extra checks, Test and commit lint
+      # steps record their failure without failing the job (step-level
       # continue-on-error), so this repo's self-test can prove the merge check
       # catches a Go compile error and a UI type error, and the PR suite a
-      # failing `go-extra-checks` script and a bad commit message, while its
-      # own run stays green: a failed job is a red check on the PR whatever
-      # the caller does with it. Callers never set it.
+      # failing `go-extra-checks` script, an unlisted flaky test and a bad
+      # commit message, while its own run stays green: a failed job is a red
+      # check on the PR whatever the caller does with it. Callers never set it.
       test-soft-fail:      { type: boolean, default: false }
     secrets:
       CI_TOKEN: { required: true }
@@ -503,10 +509,71 @@ jobs:
       # deadlock rather than a slow suite. A green run here is otherwise only
       # evidence that this runner happened to be fast enough — margin, not
       # configuration. Raise `test-timeout` for a slow suite; do not remove it.
+      #
+      # Known flakes (docs/flaky-tests.md). A flaky test used to cost a full
+      # rerun of the caller's suite, 15-20 minutes for acp, three times in two
+      # days (knkCS/agent-control-plane#1828). A caller that lists a test in
+      # `.github/flaky-tests.txt` gets it retried once, alone, in this step:
+      # seconds. Only listed tests, only once, and only when every failed test
+      # is listed; scripts/flaky-retry.sh holds the rules and the step takes
+      # its exit code. The list lives outside `.github/workflows/` on purpose,
+      # so an agent (whose GitHub App cannot write workflows,
+      # knkCS/agent-control-plane ADR 0010) can add or remove a flake as an
+      # ordinary change.
+      #
+      # Without the list, the step runs exactly the `go test` it always ran:
+      # no -json, no fetched script, a failure fails at once (additive under
+      # ADR 0003). With it, `go test -json` (which the retry needs to know what
+      # failed) is piped through scripts/go-test-log.jq so the log reads as
+      # plain `go test` does, not as -json's implied -v. The scripts are
+      # fetched only when there is a list, from the commit this workflow file
+      # was resolved from, as `changes` and `ci-ok` fetch theirs, so script and
+      # workflow never skew. Fetched before the tests rather than after a
+      # failure: a step cannot run an action midway, and splitting the Test
+      # step in two would need continue-on-error on it, which would turn the
+      # job green should the retry step ever not run. The list is the caller's
+      # repository root's, whatever `working-directory` is.
+      - name: Fetch the flaky retry
+        if: ${{ inputs.mode != 'merge-check' && hashFiles(inputs.test-flaky-list || '.github/flaky-tests.txt') != '' }}
+        uses: actions/checkout@v6
+        with:
+          repository: knkcs/workflows
+          ref: ${{ job.workflow_sha || 'v1' }}
+          path: .knkcs-workflows
+          sparse-checkout: scripts
+      # `test-soft-fail` (TEST-ONLY) lets the self-test's flaky-unlisted-suite
+      # fail this step without failing the run; suites-check reads its outcome.
       - name: Test
         id: test
         if: ${{ inputs.mode != 'merge-check' }}
-        run: go test -race ${{ inputs.test-cover && '-cover' || '' }} -timeout ${{ inputs.test-timeout }} ./...
+        continue-on-error: ${{ inputs.test-soft-fail }}
+        shell: bash
+        env:
+          TEST_COVER: ${{ inputs.test-cover }}
+          TEST_TIMEOUT: ${{ inputs.test-timeout }}
+          FLAKY_LIST: ${{ inputs.test-flaky-list || '.github/flaky-tests.txt' }}
+        run: |
+          flags=(-race)
+          if [ "$TEST_COVER" = true ]; then flags+=(-cover); fi
+          flags+=(-timeout "$TEST_TIMEOUT")
+          list="$GITHUB_WORKSPACE/$FLAKY_LIST"
+          scripts="$GITHUB_WORKSPACE/.knkcs-workflows/scripts"
+          if [ ! -f "$list" ]; then
+            exec go test "${flags[@]}" ./...
+          fi
+          # PIPESTATUS, not pipefail: the verdict is go test's alone. Should the
+          # log filter fail, the log says so and the verdict stands; tee then
+          # loses the rest of the JSON, which can only make the retry refuse.
+          json="$RUNNER_TEMP/go-test.json"
+          set +e
+          go test -json "${flags[@]}" ./... | tee "$json" | jq -nrRj -f "$scripts/go-test-log.jq"
+          status=("${PIPESTATUS[@]}")
+          set -e
+          if [ "${status[2]}" -ne 0 ]; then
+            echo "::warning::the go test log filter (go-test-log.jq) failed, so the log above may lack output; the verdict is go test's"
+          fi
+          if [ "${status[0]}" -eq 0 ]; then exit 0; fi
+          exec bash "$scripts/flaky-retry.sh" --json "$json" --list "$list" -- "${flags[@]}"
 
   # Runs only when the UI change area changed (or a file in no area), and only
   # for a caller with a `ui-package`. Never in `merge-check` mode, where the

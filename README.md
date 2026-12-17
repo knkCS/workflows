@@ -332,7 +332,7 @@ cache. What they cannot download, a self-hosted runner must already have:
 |---|---|
 | every job | Linux (ARM64 or x64), `bash`, `git` 2.32 or later (for `GIT_CONFIG_GLOBAL`), `curl`, `tar` |
 | `changes` | `gh` and `jq` (the compare API and the classifier), `node` and `npm` on `PATH` (the commit lint installs commitlint with them; the job has no `setup-node`) |
-| `go` | a C compiler (`gcc`): `go test -race` needs cgo. Docker, usable by the runner's user without `sudo`, for `testcontainers` mode and for `services` mode's service containers — which publish ports 5432 and 6379 on the host, so nothing else on it may listen there |
+| `go` | a C compiler (`gcc`): `go test -race` needs cgo. `jq`, for a caller with a `.github/flaky-tests.txt` (docs/flaky-tests.md). Docker, usable by the runner's user without `sudo`, for `testcontainers` mode and for `services` mode's service containers — which publish ports 5432 and 6379 on the host, so nothing else on it may listen there |
 | `ui` with `ui-test` | the system libraries of the browser the caller's tests drive. A caller's `pretest` should run `playwright install chromium` without `--with-deps`: `--with-deps` installs those libraries with `apt` as root, which a self-hosted runner must have done once already (`sudo npx playwright install-deps chromium`) |
 | `image` | Docker, as for `go`; `setup-buildx` creates its builder in it |
 

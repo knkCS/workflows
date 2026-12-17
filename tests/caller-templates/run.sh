@@ -71,7 +71,7 @@ wf_dir = root / ".github" / "workflows"
 PR_SUITE = "pr.yml"
 RELEASE_MAIN = "release/main.yml"
 REQUIRED = {PR_SUITE, RELEASE_MAIN, "commitlint.yml"}
-TEST_ONLY_INPUTS = {"test-changed-files", "test-commits", "test-soft-fail", "dry-run"}
+TEST_ONLY_INPUTS = {"test-changed-files", "test-commits", "test-soft-fail", "test-flaky-list", "dry-run"}
 CALL = re.compile(r"^knkcs/workflows/\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)@(.+)$", re.I)
 CANCEL = "${{ github.event_name == 'pull_request' }}"
 CACHE_KEYS = ("go-version-file", "working-directory", "runs-on")
