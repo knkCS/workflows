@@ -413,7 +413,7 @@ but row 8's `uses:` lines, whose `needs:` you check by eye.
 | 8 | **Release not gated on the merge check** — a `release-please` call without `needs:` on the merge check, or in a workflow of its own | `grep -rn -B2 -A2 'release-please.yml@' .github/workflows/` and look for the `needs:` | The release `main` template |
 | 9 | **Publishing from a tag-triggered workflow** that expects release-please's tags (they are created with `GITHUB_TOKEN` and trigger nothing) | `grep -rn -A3 'tags:' .github/workflows/` | Publish jobs gated on release-please's outputs in `main.yml` |
 | 10 | **`CI_TOKEN` passed to release-please** (directly or by `secrets: inherit`) | `grep -rn -A4 'release-please.yml@' .github/workflows/ \| grep -E '^\S+-[0-9]+-\s*secrets:'` | No secrets on that job ([`CI_TOKEN`](#the-ci_token-secret)) |
-| 11 | **Test-only inputs** in a caller | `grep -rnE 'test-changed-files\|test-commits\|test-soft-fail' .github/workflows/` | Delete them — they exist for this repo's self-test only |
+| 11 | **Test-only inputs** in a caller | `grep -rnE 'test-changed-files\|test-commits\|test-soft-fail\|test-flaky-list' .github/workflows/` | Delete them — they exist for this repo's self-test only |
 | 12 | **A commitlint workflow beside the PR suite** — it lints what the suite's `changes` job already lints, for a runner minute per PR run | `grep -rlE 'commitlint(-github-action\|\.yml@)' .github/workflows/` in a repo whose `ci.yml` calls `go-service-ci` | Delete it, once `v1` includes #93 (the PR suite lints the commits) |
 
 ## Adoption status
