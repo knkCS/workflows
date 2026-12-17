@@ -10,9 +10,22 @@ The retry is [`scripts/flaky-retry.sh`](../scripts/flaky-retry.sh), whose
 header holds the reasoning; its fixture tests are
 [`tests/flaky-retry/run.sh`](../tests/flaky-retry/run.sh).
 
-> **Not wired yet.** The script exists, but `go-service-ci`'s Test step does
-> not call it until the wiring lands (a change to the workflow). Until then a
-> list changes nothing.
+The Test step of `go-service-ci` calls it: with a list, the step runs
+`go test -json` (the retry needs to know which tests failed), pipes it through
+[`scripts/go-test-log.jq`](../scripts/go-test-log.jq) so that the log reads as
+plain `go test` does (a failed test's output and each package's `ok` or `FAIL`
+line, no `=== RUN` of every passing test), and on a failure hands the JSON,
+the list and its flags to the retry, whose exit code is the step's. Both
+scripts are fetched from the commit the workflow was resolved from. The end to
+end test of the pieces is
+[`tests/flaky-retry-fixture/run.sh`](../tests/flaky-retry-fixture/run.sh); the
+self-test's `flaky-listed-suite` and `flaky-unlisted-suite` run the same
+fixture through the workflow, with its own list (the test-only
+`test-flaky-list` input); this repository has no `.github/flaky-tests.txt`, so
+its other suites run the Test step as a caller without one.
+
+The list is read at the caller's repository root, whatever the workflow's
+`working-directory` is.
 
 ## Without the file, nothing changes
 

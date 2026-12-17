@@ -76,6 +76,19 @@ name: Self-test
 #   publish` see: with `npm-github-packages`, CI_TOKEN authenticates `npm ci`
 #   and reaches neither the publish's npmrc nor its environment; without it,
 #   nothing changes for existing callers.
+# - `flaky-retry` (tests/flaky-retry/run.sh) pins every rule of the flaky
+#   retry with a stub `go`, and `flaky-retry-fixture`
+#   (tests/flaky-retry-fixture/run.sh) runs the retry and the Test step's log
+#   filter with the real one on the fixture module's flaky test.
+# - `flaky-listed-suite` and `flaky-unlisted-suite` run that fixture through
+#   go-service-ci's Test step: a test that fails on its first run in a job and
+#   passes on its second. Their list (test-only `test-flaky-list`,
+#   tests/flaky-retry-fixture/flaky-tests.txt) names the `listed` package's
+#   and not the `unlisted` one's; `suites-check` reads back
+#   that the listed one passed with the retry's warning and the unlisted one
+#   failed (soft, with `test-soft-fail`, so this run stays green). This repo
+#   has no .github/flaky-tests.txt, so every other go-service-ci suite runs
+#   the Test step as a caller without a list does: plain `go test`.
 #
 # Every job runs on every matching PR: the checks are cheap, and a path filter
 # per job would be one more place for a real check to be skipped.
@@ -158,6 +171,26 @@ jobs:
       - uses: actions/checkout@v6
       - name: Run change-area classifier and suite verdict self-test
         run: bash tests/change-areas/run.sh
+
+  flaky-retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run flaky retry self-test
+        run: bash tests/flaky-retry/run.sh
+
+  flaky-retry-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tests/flaky-retry-fixture/go.mod
+          cache: false
+      - name: Run the flaky retry end to end on the fixture module
+        run: bash tests/flaky-retry-fixture/run.sh
 
   commit-lint:
     runs-on: ubuntu-latest
@@ -401,6 +434,38 @@ jobs:
     secrets:
       CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # The flaky retry through the Test step. The fixture's TestFlaky fails on its
+  # first run in a job and passes on its retry (a marker in RUNNER_TEMP, which
+  # the runner empties per job). Listed in the fixture's flaky-tests.txt:
+  # retried, `go` green, with a `::warning::` that suites-check reads from the
+  # job's annotations.
+  flaky-listed-suite:
+    uses: ./.github/workflows/go-service-ci.yml
+    with:
+      test-changed-files: |
+        internal/service/service.go
+      go-version-file: tests/flaky-retry-fixture/go.mod
+      working-directory: tests/flaky-retry-fixture/listed
+      test-flaky-list: tests/flaky-retry-fixture/flaky-tests.txt
+      check-ent-drift: false
+    secrets:
+      CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The same test, not listed: no retry, the Test step fails. `test-soft-fail`
+  # keeps this run green; suites-check reads the step's outcome, `failure`.
+  flaky-unlisted-suite:
+    uses: ./.github/workflows/go-service-ci.yml
+    with:
+      test-changed-files: |
+        internal/service/service.go
+      test-soft-fail: true
+      go-version-file: tests/flaky-retry-fixture/go.mod
+      working-directory: tests/flaky-retry-fixture/unlisted
+      test-flaky-list: tests/flaky-retry-fixture/flaky-tests.txt
+      check-ent-drift: false
+    secrets:
+      CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   # The PR suite's commit lint on a commit that is not conventional. The
   # change set is docs-only, so nothing but `changes` and `ci-ok` runs; with
   # `test-soft-fail` the lint step fails without failing `changes` (which would
@@ -465,7 +530,7 @@ jobs:
       NPM_TOKEN: publish-ui-selftest-npm-token
 
   suites-check:
-    needs: [docs-only-suite, go-only-suite, go-extra-checks-error-suite, services-suite, ui-only-suite, image-only-suite, merge-check-suite, merge-check-go-error-suite, merge-check-ui-error-suite, commitlint-error-suite]
+    needs: [docs-only-suite, go-only-suite, go-extra-checks-error-suite, services-suite, ui-only-suite, image-only-suite, merge-check-suite, merge-check-go-error-suite, merge-check-ui-error-suite, commitlint-error-suite, flaky-listed-suite, flaky-unlisted-suite]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -541,7 +606,17 @@ jobs:
             'commitlint-error-suite / go=skipped' \
             'commitlint-error-suite / ui=skipped' \
             'commitlint-error-suite / image=skipped' \
-            'commitlint-error-suite / ci-ok=success' | sort)
+            'commitlint-error-suite / ci-ok=success' \
+            'flaky-listed-suite / changes=success' \
+            'flaky-listed-suite / go=success' \
+            'flaky-listed-suite / ui=skipped' \
+            'flaky-listed-suite / image=skipped' \
+            'flaky-listed-suite / ci-ok=success' \
+            'flaky-unlisted-suite / changes=success' \
+            'flaky-unlisted-suite / go=success' \
+            'flaky-unlisted-suite / ui=skipped' \
+            'flaky-unlisted-suite / image=skipped' \
+            'flaky-unlisted-suite / ci-ok=success' | sort)
           if [ "$jobs" != "$want" ]; then
             echo "::error::a change set ran the wrong jobs; want:"
             printf '%s\n\n' "$want"
@@ -620,10 +695,47 @@ jobs:
             'merge-check-suite commitlint=skipped' \
             'merge-check-go-error-suite commitlint=skipped' \
             'merge-check-ui-error-suite commitlint=skipped' \
-            'commitlint-error-suite commitlint=failure' | sort)
+            'commitlint-error-suite commitlint=failure' \
+            'flaky-listed-suite commitlint=success' \
+            'flaky-unlisted-suite commitlint=success' | sort)
           if [ "$got" != "$want" ]; then
             echo "::error::the commit lint did not run as expected; want:"
             printf '%s\n\n' "$want"
             diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true
             exit 1
           fi
+      # The flaky retry, from go-service-ci's test-outcome output (taken
+      # before continue-on-error, as above) and the listed suite's `go` check
+      # run's annotations: the listed flake passed its retry with a warning
+      # naming it and its issue; the unlisted one failed the step.
+      - name: A listed flaky test passes its retry with a warning, an unlisted one fails
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          got=$(jq -r 'to_entries[] | select(.key | startswith("flaky-"))
+            | "\(.key) test=\(.value.outputs["test-outcome"])"' <<<"$NEEDS" | sort)
+          printf '%s\n\n' "$got"
+          want=$(printf '%s\n' \
+            'flaky-listed-suite test=success' \
+            'flaky-unlisted-suite test=failure' | sort)
+          if [ "$got" != "$want" ]; then
+            echo "::error::the flaky retry did not pass the listed test and fail the unlisted one; want:"
+            printf '%s\n\n' "$want"
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true
+            exit 1
+          fi
+          suite=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .check_suite_id)
+          id=$(gh api --paginate "repos/$REPO/check-suites/$suite/check-runs?per_page=100" \
+            --jq '.check_runs[] | select(.name == "flaky-listed-suite / go") | .id' | head -n1)
+          [ -n "$id" ] || { echo "::error::no check run 'flaky-listed-suite / go' in this run"; exit 1; }
+          warning='flaky retry: example.com/selftest/flakyretry/listed TestFlaky failed and passed on its retry; known flake, see knkCS/workflows#118'
+          if ! gh api --paginate "repos/$REPO/check-runs/$id/annotations?per_page=100" \
+            --jq '.[] | select(.annotation_level == "warning") | .message' | grep -qF -- "$warning"; then
+            echo "::error::flaky-listed-suite / go has no warning '$warning'"
+            exit 1
+          fi
+          echo "warning found: $warning"
