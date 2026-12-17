@@ -1,0 +1,9 @@
+# The self-test's flaky-test list, in the format of a caller's
+# .github/flaky-tests.txt (docs/flaky-tests.md). go-service-ci reads it in
+# place of that file through the test-only `test-flaky-list` input.
+#
+# `listed`'s TestFlaky fails on its first run in a job on purpose
+# (internal/flaky), and this line is what makes `flaky-listed-suite` pass with
+# a warning. `unlisted`'s TestFlaky is the same test, deliberately not listed:
+# `flaky-unlisted-suite` must fail.
+example.com/selftest/flakyretry/listed TestFlaky knkCS/workflows#118

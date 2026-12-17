@@ -5,7 +5,7 @@
 #
 # - the fixture module here, whose `TestFlaky` fails on its first run and
 #   passes on its second (internal/flaky), in two packages: `listed`, which
-#   this repository's own .github/flaky-tests.txt lists, and `unlisted`, which
+#   the fixture list here (flaky-tests.txt) lists, and `unlisted`, which
 #   it does not;
 # - scripts/go-test-log.jq, the filter the Test step pipes `go test -json`
 #   through so that its log reads as plain `go test` does;
@@ -24,7 +24,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 RETRY="$REPO_ROOT/scripts/flaky-retry.sh"
 LOG_JQ="$REPO_ROOT/scripts/go-test-log.jq"
-LIST="$REPO_ROOT/.github/flaky-tests.txt"
+LIST="$HERE/flaky-tests.txt"
 MOD=example.com/selftest/flakyretry
 
 command -v go >/dev/null || { echo "FATAL: go not on PATH" >&2; exit 2; }

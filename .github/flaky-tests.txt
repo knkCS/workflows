@@ -1,8 +1,0 @@
-# Known flaky Go tests of this repository: `<package> <TestName> <owner/name#number>`
-# per line (docs/flaky-tests.md).
-#
-# Only the self-test's fixture: `listed`'s TestFlaky fails on its first run in
-# a job on purpose (tests/flaky-retry-fixture/internal/flaky), and this line is
-# what makes `flaky-listed-suite` pass with a warning. `unlisted`'s TestFlaky
-# is the same test, deliberately not listed: `flaky-unlisted-suite` must fail.
-example.com/selftest/flakyretry/listed TestFlaky knkCS/workflows#118
