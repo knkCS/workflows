@@ -49,7 +49,10 @@ and gates `main` on the merge check),
 `tests/workflow-timeouts/run.sh` (every job declares the agreed timeout), and
 each engine script's fixture
 self-test (`tests/rendering-check/run.sh`, `tests/change-areas/run.sh`,
-`tests/commit-lint/run.sh`, `tests/staging-tag/run.sh`). It
+`tests/commit-lint/run.sh`, `tests/staging-tag/run.sh`, and the flaky
+retry's `tests/flaky-retry/run.sh` in the `flaky-retry` job). The
+`flaky-retry-fixture` job runs the flaky retry end to end with the real `go`
+on the fixture module in `tests/flaky-retry-fixture/` (`run.sh`). It
 also calls `go-service-ci.yml` from the PR's own commit with five fixed change
 sets — docs-only, Go-only (in both test modes), UI-only and image-only — against the
 fixtures in `tests/go-service-ci/`, and checks that each ran exactly the jobs
@@ -59,7 +62,13 @@ Go compile error and on a UI type error (read back from the workflow's
 `*-outcome` outputs, with the test-only `test-soft-fail` keeping the run
 green). Every PR-suite call lints the PR's own commit messages, which must
 pass, and one more lints a fixed bad commit (test-only `test-commits`), which
-must fail. Two calls of `publish-ui.yml`, with the test-only `dry-run`, prove
+must fail. Two more calls run that fixture module's flaky test, which fails
+on its first run in a job and passes on its second, through the Test step
+with a fixture list (test-only `test-flaky-list`):
+`flaky-listed-suite`, where it is listed, must pass with the retry's warning,
+and `flaky-unlisted-suite`, where it is not, must fail its Test step (soft,
+with `test-soft-fail`). Two calls of `publish-ui.yml`, with the test-only
+`dry-run`, prove
 `npm-github-packages` hands `CI_TOKEN` to `npm ci` and never to `npm publish`,
 and that a caller without it is unchanged. The root
 `package.json` exists only for the UI fixtures and the `publish-ui` probes.
@@ -257,7 +266,17 @@ reads them.
 | `go-extra-checks` | string | `""` | Your own Go checks: a multi-line bash script the `go` job runs as its **Go extra checks** step, in `working-directory`, after vet and before the tests. PR suite only. Empty means no step (see [below](#your-own-checks-go-extra-checks-and-repo-checks)) |
 | `test-changed-files` | string | `""` | **Test-only**, for this repo's self-test: replaces the PR's changed-file list. Callers never set it |
 | `test-commits` | string | `""` | **Test-only**, for this repo's self-test: replaces the PR's commits (a JSON array of messages or `{sha, message}`) for the commit lint. Callers never set it |
-| `test-soft-fail` | boolean | `false` | **Test-only**, for this repo's self-test: a failing Vet, UI typecheck, Go extra checks or commit lint step does not fail its job, so a failure can be asserted while the run stays green. Callers never set it |
+| `test-flaky-list` | string | `""` | **Test-only**, for this repo's self-test: the flaky-test list the Test step reads, relative to the repo root, instead of `.github/flaky-tests.txt`. Callers never set it |
+| `test-soft-fail` | boolean | `false` | **Test-only**, for this repo's self-test: a failing Vet, UI typecheck, Go extra checks, Test or commit lint step does not fail its job, so a failure can be asserted while the run stays green. Callers never set it |
+
+Known flaky tests, PR suite only: a caller with a `.github/flaky-tests.txt`
+(read at the repository root, whatever `working-directory` is) gets a failed
+test it lists retried once, alone, in the same Test step by
+`scripts/flaky-retry.sh`: only when every failed test is listed, and the job
+passes only if the retry does, with a warning naming each retried test and its
+issue. A caller without the file gets the
+plain `go test` it always had. The list's format and the rules (what is never
+retried) are in [docs/flaky-tests.md](docs/flaky-tests.md).
 
 `check-gofmt`, `ui-lint`, `ui-test`, `npm-github-packages` and `image-check`
 are opt-in and default to off, so enabling them is always a deliberate change
