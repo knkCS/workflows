@@ -1,0 +1,316 @@
+diff --git a/.github/workflows/go-service-ci.yml b/.github/workflows/go-service-ci.yml
+index f7459d0..7014d3a 100644
+--- a/.github/workflows/go-service-ci.yml
++++ b/.github/workflows/go-service-ci.yml
+@@ -75,17 +75,23 @@ on:
+       # this repo's self-test can drive the `changes` job with a fixed change
+       # set. Inert when empty, which is the default; callers never set it.
+       test-changed-files:  { type: string, default: "" }
++      # TEST-ONLY. The flaky-test list the Test step reads, relative to the repo
++      # root, instead of `.github/flaky-tests.txt`: this repo's self-test
++      # points its flaky suites at a fixture list, so that every other suite
++      # runs as a caller without a list does. Inert when empty; callers never
++      # set it.
++      test-flaky-list:     { type: string, default: "" }
+       # TEST-ONLY. Replaces the PR's commits (a JSON array of messages or of
+       # {sha, message}) so this repo's self-test can prove the commit lint
+       # fails on a bad message. Inert when empty; callers never set it.
+       test-commits:        { type: string, default: "" }
+-      # TEST-ONLY. The Vet, UI typecheck, Go extra checks and commit lint steps
+-      # record their failure without failing the job (step-level
++      # TEST-ONLY. The Vet, UI typecheck, Go extra checks, Test and commit lint
++      # steps record their failure without failing the job (step-level
+       # continue-on-error), so this repo's self-test can prove the merge check
+       # catches a Go compile error and a UI type error, and the PR suite a
+-      # failing `go-extra-checks` script and a bad commit message, while its
+-      # own run stays green: a failed job is a red check on the PR whatever
+-      # the caller does with it. Callers never set it.
++      # failing `go-extra-checks` script, an unlisted flaky test and a bad
++      # commit message, while its own run stays green: a failed job is a red
++      # check on the PR whatever the caller does with it. Callers never set it.
+       test-soft-fail:      { type: boolean, default: false }
+     secrets:
+       CI_TOKEN: { required: true }
+@@ -503,10 +509,71 @@ jobs:
+       # deadlock rather than a slow suite. A green run here is otherwise only
+       # evidence that this runner happened to be fast enough — margin, not
+       # configuration. Raise `test-timeout` for a slow suite; do not remove it.
++      #
++      # Known flakes (docs/flaky-tests.md). A flaky test used to cost a full
++      # rerun of the caller's suite, 15-20 minutes for acp, three times in two
++      # days (knkCS/agent-control-plane#1828). A caller that lists a test in
++      # `.github/flaky-tests.txt` gets it retried once, alone, in this step:
++      # seconds. Only listed tests, only once, and only when every failed test
++      # is listed; scripts/flaky-retry.sh holds the rules and the step takes
++      # its exit code. The list lives outside `.github/workflows/` on purpose,
++      # so an agent (whose GitHub App cannot write workflows,
++      # knkCS/agent-control-plane ADR 0010) can add or remove a flake as an
++      # ordinary change.
++      #
++      # Without the list, the step runs exactly the `go test` it always ran:
++      # no -json, no fetched script, a failure fails at once (additive under
++      # ADR 0003). With it, `go test -json` (which the retry needs to know what
++      # failed) is piped through scripts/go-test-log.jq so the log reads as
++      # plain `go test` does, not as -json's implied -v. The scripts are
++      # fetched only when there is a list, from the commit this workflow file
++      # was resolved from, as `changes` and `ci-ok` fetch theirs, so script and
++      # workflow never skew. Fetched before the tests rather than after a
++      # failure: a step cannot run an action midway, and splitting the Test
++      # step in two would need continue-on-error on it, which would turn the
++      # job green should the retry step ever not run. The list is the caller's
++      # repository root's, whatever `working-directory` is.
++      - name: Fetch the flaky retry
++        if: ${{ inputs.mode != 'merge-check' && hashFiles(inputs.test-flaky-list || '.github/flaky-tests.txt') != '' }}
++        uses: actions/checkout@v6
++        with:
++          repository: knkcs/workflows
++          ref: ${{ job.workflow_sha || 'v1' }}
++          path: .knkcs-workflows
++          sparse-checkout: scripts
++      # `test-soft-fail` (TEST-ONLY) lets the self-test's flaky-unlisted-suite
++      # fail this step without failing the run; suites-check reads its outcome.
+       - name: Test
+         id: test
+         if: ${{ inputs.mode != 'merge-check' }}
+-        run: go test -race ${{ inputs.test-cover && '-cover' || '' }} -timeout ${{ inputs.test-timeout }} ./...
++        continue-on-error: ${{ inputs.test-soft-fail }}
++        shell: bash
++        env:
++          TEST_COVER: ${{ inputs.test-cover }}
++          TEST_TIMEOUT: ${{ inputs.test-timeout }}
++          FLAKY_LIST: ${{ inputs.test-flaky-list || '.github/flaky-tests.txt' }}
++        run: |
++          flags=(-race)
++          if [ "$TEST_COVER" = true ]; then flags+=(-cover); fi
++          flags+=(-timeout "$TEST_TIMEOUT")
++          list="$GITHUB_WORKSPACE/$FLAKY_LIST"
++          scripts="$GITHUB_WORKSPACE/.knkcs-workflows/scripts"
++          if [ ! -f "$list" ]; then
++            exec go test "${flags[@]}" ./...
++          fi
++          # PIPESTATUS, not pipefail: the verdict is go test's alone. Should the
++          # log filter fail, the log says so and the verdict stands; tee then
++          # loses the rest of the JSON, which can only make the retry refuse.
++          json="$RUNNER_TEMP/go-test.json"
++          set +e
++          go test -json "${flags[@]}" ./... | tee "$json" | jq -nrRj -f "$scripts/go-test-log.jq"
++          status=("${PIPESTATUS[@]}")
++          set -e
++          if [ "${status[2]}" -ne 0 ]; then
++            echo "::warning::the go test log filter (go-test-log.jq) failed, so the log above may lack output; the verdict is go test's"
++          fi
++          if [ "${status[0]}" -eq 0 ]; then exit 0; fi
++          exec bash "$scripts/flaky-retry.sh" --json "$json" --list "$list" -- "${flags[@]}"
+ 
+   # Runs only when the UI change area changed (or a file in no area), and only
+   # for a caller with a `ui-package`. Never in `merge-check` mode, where the
+diff --git a/.github/workflows/self-test.yml b/.github/workflows/self-test.yml
+index 0c3706a..88f9646 100644
+--- a/.github/workflows/self-test.yml
++++ b/.github/workflows/self-test.yml
+@@ -76,6 +76,19 @@ name: Self-test
+ #   publish` see: with `npm-github-packages`, CI_TOKEN authenticates `npm ci`
+ #   and reaches neither the publish's npmrc nor its environment; without it,
+ #   nothing changes for existing callers.
++# - `flaky-retry` (tests/flaky-retry/run.sh) pins every rule of the flaky
++#   retry with a stub `go`, and `flaky-retry-fixture`
++#   (tests/flaky-retry-fixture/run.sh) runs the retry and the Test step's log
++#   filter with the real one on the fixture module's flaky test.
++# - `flaky-listed-suite` and `flaky-unlisted-suite` run that fixture through
++#   go-service-ci's Test step: a test that fails on its first run in a job and
++#   passes on its second. Their list (test-only `test-flaky-list`,
++#   tests/flaky-retry-fixture/flaky-tests.txt) names the `listed` package's
++#   and not the `unlisted` one's; `suites-check` reads back
++#   that the listed one passed with the retry's warning and the unlisted one
++#   failed (soft, with `test-soft-fail`, so this run stays green). This repo
++#   has no .github/flaky-tests.txt, so every other go-service-ci suite runs
++#   the Test step as a caller without a list does: plain `go test`.
+ #
+ # Every job runs on every matching PR: the checks are cheap, and a path filter
+ # per job would be one more place for a real check to be skipped.
+@@ -159,6 +172,26 @@ jobs:
+       - name: Run change-area classifier and suite verdict self-test
+         run: bash tests/change-areas/run.sh
+ 
++  flaky-retry:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    steps:
++      - uses: actions/checkout@v6
++      - name: Run flaky retry self-test
++        run: bash tests/flaky-retry/run.sh
++
++  flaky-retry-fixture:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    steps:
++      - uses: actions/checkout@v6
++      - uses: actions/setup-go@v6
++        with:
++          go-version-file: tests/flaky-retry-fixture/go.mod
++          cache: false
++      - name: Run the flaky retry end to end on the fixture module
++        run: bash tests/flaky-retry-fixture/run.sh
++
+   commit-lint:
+     runs-on: ubuntu-latest
+     timeout-minutes: 10
+@@ -401,6 +434,38 @@ jobs:
+     secrets:
+       CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+ 
++  # The flaky retry through the Test step. The fixture's TestFlaky fails on its
++  # first run in a job and passes on its retry (a marker in RUNNER_TEMP, which
++  # the runner empties per job). Listed in the fixture's flaky-tests.txt:
++  # retried, `go` green, with a `::warning::` that suites-check reads from the
++  # job's annotations.
++  flaky-listed-suite:
++    uses: ./.github/workflows/go-service-ci.yml
++    with:
++      test-changed-files: |
++        internal/service/service.go
++      go-version-file: tests/flaky-retry-fixture/go.mod
++      working-directory: tests/flaky-retry-fixture/listed
++      test-flaky-list: tests/flaky-retry-fixture/flaky-tests.txt
++      check-ent-drift: false
++    secrets:
++      CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++
++  # The same test, not listed: no retry, the Test step fails. `test-soft-fail`
++  # keeps this run green; suites-check reads the step's outcome, `failure`.
++  flaky-unlisted-suite:
++    uses: ./.github/workflows/go-service-ci.yml
++    with:
++      test-changed-files: |
++        internal/service/service.go
++      test-soft-fail: true
++      go-version-file: tests/flaky-retry-fixture/go.mod
++      working-directory: tests/flaky-retry-fixture/unlisted
++      test-flaky-list: tests/flaky-retry-fixture/flaky-tests.txt
++      check-ent-drift: false
++    secrets:
++      CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++
+   # The PR suite's commit lint on a commit that is not conventional. The
+   # change set is docs-only, so nothing but `changes` and `ci-ok` runs; with
+   # `test-soft-fail` the lint step fails without failing `changes` (which would
+@@ -465,7 +530,7 @@ jobs:
+       NPM_TOKEN: publish-ui-selftest-npm-token
+ 
+   suites-check:
+-    needs: [docs-only-suite, go-only-suite, go-extra-checks-error-suite, services-suite, ui-only-suite, image-only-suite, merge-check-suite, merge-check-go-error-suite, merge-check-ui-error-suite, commitlint-error-suite]
++    needs: [docs-only-suite, go-only-suite, go-extra-checks-error-suite, services-suite, ui-only-suite, image-only-suite, merge-check-suite, merge-check-go-error-suite, merge-check-ui-error-suite, commitlint-error-suite, flaky-listed-suite, flaky-unlisted-suite]
+     if: ${{ always() }}
+     runs-on: ubuntu-latest
+     timeout-minutes: 10
+@@ -541,7 +606,17 @@ jobs:
+             'commitlint-error-suite / go=skipped' \
+             'commitlint-error-suite / ui=skipped' \
+             'commitlint-error-suite / image=skipped' \
+-            'commitlint-error-suite / ci-ok=success' | sort)
++            'commitlint-error-suite / ci-ok=success' \
++            'flaky-listed-suite / changes=success' \
++            'flaky-listed-suite / go=success' \
++            'flaky-listed-suite / ui=skipped' \
++            'flaky-listed-suite / image=skipped' \
++            'flaky-listed-suite / ci-ok=success' \
++            'flaky-unlisted-suite / changes=success' \
++            'flaky-unlisted-suite / go=success' \
++            'flaky-unlisted-suite / ui=skipped' \
++            'flaky-unlisted-suite / image=skipped' \
++            'flaky-unlisted-suite / ci-ok=success' | sort)
+           if [ "$jobs" != "$want" ]; then
+             echo "::error::a change set ran the wrong jobs; want:"
+             printf '%s\n\n' "$want"
+@@ -620,10 +695,47 @@ jobs:
+             'merge-check-suite commitlint=skipped' \
+             'merge-check-go-error-suite commitlint=skipped' \
+             'merge-check-ui-error-suite commitlint=skipped' \
+-            'commitlint-error-suite commitlint=failure' | sort)
++            'commitlint-error-suite commitlint=failure' \
++            'flaky-listed-suite commitlint=success' \
++            'flaky-unlisted-suite commitlint=success' | sort)
+           if [ "$got" != "$want" ]; then
+             echo "::error::the commit lint did not run as expected; want:"
+             printf '%s\n\n' "$want"
+             diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true
+             exit 1
+           fi
++      # The flaky retry, from go-service-ci's test-outcome output (taken
++      # before continue-on-error, as above) and the listed suite's `go` check
++      # run's annotations: the listed flake passed its retry with a warning
++      # naming it and its issue; the unlisted one failed the step.
++      - name: A listed flaky test passes its retry with a warning, an unlisted one fails
++        env:
++          NEEDS: ${{ toJSON(needs) }}
++          GH_TOKEN: ${{ github.token }}
++          REPO: ${{ github.repository }}
++          RUN_ID: ${{ github.run_id }}
++        run: |
++          set -euo pipefail
++          got=$(jq -r 'to_entries[] | select(.key | startswith("flaky-"))
++            | "\(.key) test=\(.value.outputs["test-outcome"])"' <<<"$NEEDS" | sort)
++          printf '%s\n\n' "$got"
++          want=$(printf '%s\n' \
++            'flaky-listed-suite test=success' \
++            'flaky-unlisted-suite test=failure' | sort)
++          if [ "$got" != "$want" ]; then
++            echo "::error::the flaky retry did not pass the listed test and fail the unlisted one; want:"
++            printf '%s\n\n' "$want"
++            diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true
++            exit 1
++          fi
++          suite=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .check_suite_id)
++          id=$(gh api --paginate "repos/$REPO/check-suites/$suite/check-runs?per_page=100" \
++            --jq '.check_runs[] | select(.name == "flaky-listed-suite / go") | .id' | head -n1)
++          [ -n "$id" ] || { echo "::error::no check run 'flaky-listed-suite / go' in this run"; exit 1; }
++          warning='flaky retry: example.com/selftest/flakyretry/listed TestFlaky failed and passed on its retry; known flake, see knkCS/workflows#118'
++          if ! gh api --paginate "repos/$REPO/check-runs/$id/annotations?per_page=100" \
++            --jq '.[] | select(.annotation_level == "warning") | .message' | grep -qF -- "$warning"; then
++            echo "::error::flaky-listed-suite / go has no warning '$warning'"
++            exit 1
++          fi
++          echo "warning found: $warning"
+diff --git a/README.md b/README.md
+index b3caf12..52e5f28 100644
+--- a/README.md
++++ b/README.md
+@@ -332,7 +332,7 @@ cache. What they cannot download, a self-hosted runner must already have:
+ |---|---|
+ | every job | Linux (ARM64 or x64), `bash`, `git` 2.32 or later (for `GIT_CONFIG_GLOBAL`), `curl`, `tar` |
+ | `changes` | `gh` and `jq` (the compare API and the classifier), `node` and `npm` on `PATH` (the commit lint installs commitlint with them; the job has no `setup-node`) |
+-| `go` | a C compiler (`gcc`): `go test -race` needs cgo. Docker, usable by the runner's user without `sudo`, for `testcontainers` mode and for `services` mode's service containers — which publish ports 5432 and 6379 on the host, so nothing else on it may listen there |
++| `go` | a C compiler (`gcc`): `go test -race` needs cgo. `jq`, for a caller with a `.github/flaky-tests.txt` (docs/flaky-tests.md). Docker, usable by the runner's user without `sudo`, for `testcontainers` mode and for `services` mode's service containers — which publish ports 5432 and 6379 on the host, so nothing else on it may listen there |
+ | `ui` with `ui-test` | the system libraries of the browser the caller's tests drive. A caller's `pretest` should run `playwright install chromium` without `--with-deps`: `--with-deps` installs those libraries with `apt` as root, which a self-hosted runner must have done once already (`sudo npx playwright install-deps chromium`) |
+ | `image` | Docker, as for `go`; `setup-buildx` creates its builder in it |
+ 
+diff --git a/docs/flaky-tests.md b/docs/flaky-tests.md
+index b0bdc0a..8808808 100644
+--- a/docs/flaky-tests.md
++++ b/docs/flaky-tests.md
+@@ -10,9 +10,22 @@ The retry is [`scripts/flaky-retry.sh`](../scripts/flaky-retry.sh), whose
+ header holds the reasoning; its fixture tests are
+ [`tests/flaky-retry/run.sh`](../tests/flaky-retry/run.sh).
+ 
+-> **Not wired yet.** The script exists, but `go-service-ci`'s Test step does
+-> not call it until the wiring lands (a change to the workflow). Until then a
+-> list changes nothing.
++The Test step of `go-service-ci` calls it: with a list, the step runs
++`go test -json` (the retry needs to know which tests failed), pipes it through
++[`scripts/go-test-log.jq`](../scripts/go-test-log.jq) so that the log reads as
++plain `go test` does (a failed test's output and each package's `ok` or `FAIL`
++line, no `=== RUN` of every passing test), and on a failure hands the JSON,
++the list and its flags to the retry, whose exit code is the step's. Both
++scripts are fetched from the commit the workflow was resolved from. The end to
++end test of the pieces is
++[`tests/flaky-retry-fixture/run.sh`](../tests/flaky-retry-fixture/run.sh); the
++self-test's `flaky-listed-suite` and `flaky-unlisted-suite` run the same
++fixture through the workflow, with its own list (the test-only
++`test-flaky-list` input); this repository has no `.github/flaky-tests.txt`, so
++its other suites run the Test step as a caller without one.
++
++The list is read at the caller's repository root, whatever the workflow's
++`working-directory` is.
+ 
+ ## Without the file, nothing changes
+ 
