@@ -1,0 +1,4 @@
+# a good line, then two bad ones
+example.com/svc/internal/a TestFlaky knkCS/agent-control-plane#1826
+example.com/svc/internal/a TestOther
+example.com/svc/internal/a TestRace/sub knkCS/svc#13

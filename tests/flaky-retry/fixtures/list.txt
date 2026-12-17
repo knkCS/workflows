@@ -1,0 +1,7 @@
+# Known flakes of this fixture repository.
+#   <package> <TestName> <owner/name#number>
+
+example.com/svc/internal/a TestFlaky knkCS/agent-control-plane#1826
+   # an indented comment
+example.com/svc/internal/a TestOther knkCS/svc#12
+example.com/svc/internal/b TestRace knkCS/svc#13

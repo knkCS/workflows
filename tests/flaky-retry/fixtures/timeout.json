@@ -1,0 +1,4 @@
+{"Action":"start","Package":"example.com/svc/internal/a"}
+{"Action":"run","Package":"example.com/svc/internal/a","Test":"TestFlaky"}
+{"Action":"output","Package":"example.com/svc/internal/a","Test":"TestFlaky","Output":"panic: test timed out after 30m0s\n"}
+{"Action":"fail","Package":"example.com/svc/internal/a"}

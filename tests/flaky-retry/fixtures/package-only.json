@@ -1,0 +1,5 @@
+{"Action":"start","Package":"example.com/svc/internal/a"}
+{"Action":"run","Package":"example.com/svc/internal/a","Test":"TestOK"}
+{"Action":"pass","Package":"example.com/svc/internal/a","Test":"TestOK"}
+{"Action":"output","Package":"example.com/svc/internal/a","Output":"WARNING: DATA RACE\n"}
+{"Action":"fail","Package":"example.com/svc/internal/a"}
